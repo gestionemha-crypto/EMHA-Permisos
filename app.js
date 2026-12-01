@@ -125,6 +125,21 @@ function setDefaultRequestDates(form) {
   form.elements.end.value = tomorrow.toISOString().slice(0, 10) + 'T08:00';
 }
 
+function setFullDayEnd(form) {
+  const { type, start, end } = form.elements;
+  if (type.value === 'Permiso día completo' && start.value) {
+    end.value = start.value.slice(0, 10) + 'T20:00';
+  }
+}
+
+$('form').elements.type.addEventListener('change', () => setFullDayEnd($('form')));
+$('form').elements.start.addEventListener('change', () => {
+  const form = $('form');
+  if (form.elements.start.value.slice(0, 10) !== form.elements.end.value.slice(0, 10)) {
+    setFullDayEnd(form);
+  }
+});
+
 function openWorkspace(user, data) {
   profile = data;
   $('workspace').hidden = false;
