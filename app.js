@@ -69,12 +69,12 @@ function render() {
       '<p>' + esc(formatDate(index ? row.resolved : row.created)) + ' · ' + esc(event.role) + ' · ' +
       esc(event.name) + ' · ' + esc(event.action) + ' · ' + esc(event.note) + '</p>'
     ).join('');
-    return '<article class="item"><span class="tag">' + esc(row.state) + '</span><h3>' +
-      esc(row.id) + ' · ' + esc(row.worker) + '</h3><p>' + esc(row.type) + ' · ' + esc(row.area) +
+    return '<details class="item request-detail"><summary><span class="tag">' + esc(row.state) + '</span> <strong>' +
+      esc(row.worker) + '</strong></summary><p><strong>' + id + '</strong><br>' + esc(row.type) + ' · ' + esc(row.area) +
       '<br>' + esc(row.start.replace('T', ' ')) + ' — ' + esc(row.end.replace('T', ' ')) +
       '<br>Cargo: ' + esc(row.cargo) + ' · Jefe de turno: ' + esc(row.supervisor) +
       (row.note ? '<br>Observaciones: ' + esc(row.note) : '') +
-      '</p><details><summary>Historial</summary>' + history + '</details>' + actions + '</article>';
+      '</p><details><summary>Historial</summary>' + history + '</details>' + actions + '</details>';
   }).join('') || '<p>No hay solicitudes para mostrar.</p>';
 }
 
@@ -116,8 +116,12 @@ function boliviaDate() {
   return date.year + '-' + date.month + '-' + date.day;
 }
 
-function defaultRequestStart() {
-  return boliviaDate() + 'T08:00';
+function setDefaultRequestDates(form) {
+  const today = boliviaDate();
+  const tomorrow = new Date(today + 'T00:00:00Z');
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  form.elements.start.value = today + 'T08:00';
+  form.elements.end.value = tomorrow.toISOString().slice(0, 10) + 'T08:00';
 }
 
 function openWorkspace(user, data) {
@@ -131,7 +135,7 @@ function openWorkspace(user, data) {
   renderMonthlySummary();
   $('session').textContent = data.name + ' · ' + data.role;
   $('form').elements.supervisor.value = data.name;
-  if (data.role === supervisor) $('form').elements.start.value = defaultRequestStart();
+  if (data.role === supervisor) setDefaultRequestDates($('form'));
   status('');
   const requests = collection(db, 'requests');
   subscribe(data.role === supervisor ? query(requests, where('supervisorUid', '==', user.uid)) : requests, items => {
@@ -203,7 +207,7 @@ $('form').onsubmit = async event => {
     requestKey = undefined;
     form.reset();
     form.elements.supervisor.value = profile?.name ?? '';
-    form.elements.start.value = defaultRequestStart();
+    setDefaultRequestDates(form);
     workerOptions();
     status('');
     confirmation.textContent = 'Solicitud registrada. Folio ' + folio + '. Pendiente de aprobación de Operaciones.';
