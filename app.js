@@ -94,6 +94,14 @@ function subscribe(selection, callback) {
   }, error));
 }
 
+function defaultRequestStart() {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'America/La_Paz', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const date = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return date.year + '-' + date.month + '-' + date.day + 'T08:00';
+}
+
 function openWorkspace(user, data) {
   profile = data;
   $('workspace').hidden = false;
@@ -103,6 +111,7 @@ function openWorkspace(user, data) {
   $('stats').hidden = ['Gerencia', 'Contabilidad'].includes(data.role);
   $('session').textContent = data.name + ' · ' + data.role;
   $('form').elements.supervisor.value = data.name;
+  if (data.role === supervisor) $('form').elements.start.value = defaultRequestStart();
   status('');
   const requests = collection(db, 'requests');
   subscribe(data.role === supervisor ? query(requests, where('supervisorUid', '==', user.uid)) : requests, items => {
@@ -171,6 +180,7 @@ $('form').onsubmit = async event => {
     requestKey = undefined;
     form.reset();
     form.elements.supervisor.value = profile?.name ?? '';
+    form.elements.start.value = defaultRequestStart();
     workerOptions();
     status('Solicitud registrada. Folio ' + folio);
   } catch (cause) {
