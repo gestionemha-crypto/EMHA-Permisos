@@ -52,12 +52,24 @@ service cloud.firestore {
     function validResolution(id) {
       let d = request.resource.data;
       let entry = event(d.state, id, d.note);
-      return resource.data.state == 'Pendiente Operaciones' &&
+      return !('deletedAt' in resource.data) && resource.data.state == 'Pendiente Operaciones' &&
         d.diff(resource.data).affectedKeys().hasOnly(['state','note','authorizer','authorizerUid','resolved','log']) &&
         d.state in ['Autorizado','Rechazado'] && d.note is string && d.note.size() <= 2000 &&
         (d.state == 'Autorizado' || validText(d.note, 2000)) &&
         d.authorizerUid == request.auth.uid && d.authorizer == entry.name &&
         d.resolved == request.time && d.log == resource.data.log.concat([entry]);
+    }
+    function validRemoval(id) {
+      let profile = get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data;
+      let d = request.resource.data;
+      return profile.active == true &&
+        ((profile.role == 'Jefe de Operaciones' && profile.email == 'jsoto@mineraemha.com') ||
+         (profile.role == 'Jefe de turno' && profile.email == 'jturno@mineraemha.com' &&
+          resource.data.supervisorUid == request.auth.uid)) &&
+        !('deletedAt' in resource.data) &&
+        d.diff(resource.data).affectedKeys().hasOnly(['deletedAt','deletedByUid','log']) &&
+        d.deletedAt == request.time && d.deletedByUid == request.auth.uid &&
+        d.log == resource.data.log.concat([event('Solicitud eliminada', id, '')]);
     }
     match /profiles/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || hasRole(['Administración']));
@@ -75,6 +87,7 @@ service cloud.firestore {
          (hasRole(['Jefe de turno']) && resource.data.supervisorUid == request.auth.uid));
       allow create: if request.auth != null && hasRole(['Jefe de turno']) && validCreation(id);
       allow update: if request.auth != null && hasRole(['Jefe de Operaciones']) && validResolution(id);
+      allow update: if request.auth != null && validRemoval(id);
     }
     match /audit/{id} {
       allow read: if isAdmin();

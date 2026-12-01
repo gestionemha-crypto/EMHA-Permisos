@@ -11,6 +11,10 @@ const operations = 'Jefe de Operaciones';
 const roles = [supervisor, operations, admin, 'Gerencia', 'Contabilidad'];
 const canManagePeople = data => data?.role === admin ||
   (data?.role === operations && data.managePeople === true);
+const canRemoveRequest = row =>
+  (profile?.role === operations && profile.email === 'jsoto@mineraemha.com') ||
+  (profile?.role === supervisor && profile.email === 'jturno@mineraemha.com' &&
+    row.supervisorUid === auth.currentUser?.uid);
 const states = ['Pendiente Operaciones', 'Autorizado', 'Rechazado'];
 const norm = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -38,10 +42,15 @@ function render() {
     '<div class="stat"><b>' + rows.filter(row => row.state === state).length + '</b>' + state + '</div>'
   ).join('');
   $('records').innerHTML = filtered().map(row => {
-    const actions = profile?.role === operations && row.state === states[0]
-      ? '<div class="actions"><button data-id="' + esc(row.id) + '" data-state="Autorizado">Autorizar</button>' +
-        '<button class="secondary" data-id="' + esc(row.id) + '" data-state="Rechazado">Rechazar</button></div>'
+    const id = esc(row.id);
+    const resolution = profile?.role === operations && row.state === states[0]
+      ? '<button data-id="' + id + '" data-state="Autorizado">Autorizar</button>' +
+        '<button class="secondary" data-id="' + id + '" data-state="Rechazado">Rechazar</button>'
       : '';
+    const remove = canRemoveRequest(row)
+      ? '<button class="secondary" data-id="' + id + '" data-remove>Eliminar solicitud</button>'
+      : '';
+    const actions = resolution || remove ? '<div class="actions">' + resolution + remove + '</div>' : '';
     const history = row.log.map((event, index) =>
       '<p>' + esc(formatDate(index ? row.resolved : row.created)) + ' · ' + esc(event.role) + ' · ' +
       esc(event.name) + ' · ' + esc(event.action) + ' · ' + esc(event.note) + '</p>'
@@ -91,13 +100,14 @@ function openWorkspace(user, data) {
   $('create').hidden = data.role !== supervisor;
   $('master').hidden = !canManagePeople(data);
   $('users').hidden = data.role !== admin;
-  $('export').hidden = data.role === supervisor;
+  $('stats').hidden = ['Gerencia', 'Contabilidad'].includes(data.role);
   $('session').textContent = data.name + ' · ' + data.role;
   $('form').elements.supervisor.value = data.name;
   status('');
   const requests = collection(db, 'requests');
   subscribe(data.role === supervisor ? query(requests, where('supervisorUid', '==', user.uid)) : requests, items => {
-    rows = items.sort((a, b) => (b.created?.toMillis() ?? 0) - (a.created?.toMillis() ?? 0));
+    rows = items.filter(row => !row.deletedAt)
+      .sort((a, b) => (b.created?.toMillis() ?? 0) - (a.created?.toMillis() ?? 0));
     render();
   });
   if (data.role === supervisor || canManagePeople(data)) subscribe(collection(db, 'people'), items => {
@@ -172,6 +182,20 @@ $('records').onclick = async event => {
   const button = event.target.closest('button[data-id]');
   if (!button) return;
   const { id, state } = button.dataset;
+  if (button.hasAttribute('data-remove')) {
+    const row = rows.find(item => item.id === id);
+    if (!row || !canRemoveRequest(row) || !confirm('¿Eliminar la solicitud ' + id + '?')) return;
+    button.disabled = true;
+    try {
+      const entry = requestEvent('Solicitud eliminada', id);
+      await updateDoc(doc(db, 'requests', id), {
+        deletedAt: serverTimestamp(), deletedByUid: entry.uid, log: arrayUnion(entry),
+      });
+      status('Solicitud eliminada.');
+    } catch (cause) { error(cause); }
+    finally { button.disabled = false; }
+    return;
+  }
   const note = prompt(state === states[2] ? 'Motivo obligatorio del rechazo' : 'Observación opcional', '');
   if (note === null || (state === states[2] && !note.trim())) return;
   if (note.trim().length > 2000) return status('La observación admite hasta 2000 caracteres.');
@@ -300,7 +324,7 @@ if (!firebaseConfig?.projectId) {
     status('Verificando acceso…');
     stopProfile = onSnapshot(doc(db, 'profiles', user.uid), snapshot => {
       const data = snapshot.data();
-      if (data?.active && data.role === profile?.role && data.name === profile.name &&
+      if (data?.active && data.role === profile?.role && data.name === profile.name && data.email === profile.email &&
           canManagePeople(data) === canManagePeople(profile)) return;
       clearWorkspace();
       if (!data?.active || !roles.includes(data.role)) return status('Su cuenta no tiene un perfil activo.');
@@ -312,7 +336,7 @@ if (!firebaseConfig?.projectId) {
   });
 }
 function excel(data,name){if(!window.XLSX)return alert('No se cargó la biblioteca Excel. Compruebe Internet.');let w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(data),'Registro');XLSX.writeFile(w,name+'.xlsx')}
-$('export').onclick=()=>{if(profile?.role==='Jefe de turno')return;excel(filtered().map(r=>({Folio:r.id,Trabajador:r.worker,CI:r.ci,Cargo:r.cargo,Area:r.area,Tipo:r.type,Registro:formatDate(r.created),Desde:r.start,Hasta:r.end,Horas:(Date.parse(r.end+'Z')-Date.parse(r.start+'Z'))/3600000,Motivo:r.reason,Propuesta:r.replacement,JefeTurno:r.supervisor,Estado:r.state,Autoriza:r.authorizer,Resolucion:formatDate(r.resolved),Observaciones:r.note})), 'EMHA_Permisos')};
+$('export').onclick=()=>{excel(filtered().map(r=>({Folio:r.id,Trabajador:r.worker,CI:r.ci,Cargo:r.cargo,Area:r.area,Tipo:r.type,Registro:formatDate(r.created),Desde:r.start,Hasta:r.end,Horas:(Date.parse(r.end+'Z')-Date.parse(r.start+'Z'))/3600000,Motivo:r.reason,Propuesta:r.replacement,JefeTurno:r.supervisor,Estado:r.state,Autoriza:r.authorizer,Resolucion:formatDate(r.resolved),Observaciones:r.note})), 'EMHA_Permisos')};
 function workerOptions(){let q=norm($('workerSearch').value),old=$('worker').value;$('worker').innerHTML='<option value="">Seleccione trabajador</option>'+people.filter(p=>p.active&&norm(p.name+' '+p.ci).includes(q)).map(p=>`<option value="${esc(p.ci)}">${esc(p.name)} · ${esc(p.ci)}</option>`).join('');$('worker').value=old;$('worker').onchange()}
 $('worker').onchange=()=>{$('form').elements.cargo.value=people.find(p=>p.ci===$('worker').value)?.cargo||''};$('workerSearch').oninput=workerOptions;
 function showPeople(){$('people').innerHTML='<p>'+people.length+' trabajadores registrados</p>'+people.map((p,i)=>`<div class="item"><b>${esc(p.name)}</b> · ${esc(p.ci)} · ${esc(p.cargo)} · ${p.active?'Activo':'Inactivo'} <button class="secondary" data-edit="${i}">Editar</button> <button class="secondary" data-toggle="${i}">${p.active?'Desactivar':'Activar'}</button></div>`).join('');workerOptions()}
