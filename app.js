@@ -40,12 +40,14 @@ function filtered() {
 function renderMonthlySummary() {
   const month = $('summaryMonth').value || boliviaDate().slice(0, 7);
   const requests = rows.filter(row => row.start.startsWith(month + '-'));
-  const counts = [['Total', requests.length], ...states.map(state =>
-    [state, requests.filter(row => row.state === state).length]
-  )];
-  $('summaryCounts').innerHTML = counts.map(([label, count]) =>
-    '<div class="stat"><b>' + count + '</b>' + label + '</div>'
-  ).join('');
+  const formatDay = value => value.slice(0, 10).split('-').reverse().join('/');
+  $('summaryRows').innerHTML = requests.map(row => {
+    const start = formatDay(row.start);
+    const end = formatDay(row.end);
+    const dates = start === end ? start : start + ' – ' + end;
+    return '<tr><td>' + esc(row.worker) + '</td><td>' + esc(dates) +
+      '</td><td><span class="tag">' + esc(row.state) + '</span></td></tr>';
+  }).join('') || '<tr><td colspan="3">No hay solicitudes para este mes.</td></tr>';
 }
 
 function render() {
