@@ -80,6 +80,7 @@ function clearWorkspace() {
   users = [];
   profile = null;
   requestKey = undefined;
+  $('requestConfirmation').textContent = '';
   for (const id of ['form', 'userForm']) $(id).reset();
   $('workspace').hidden = true;
   $('session').textContent = '';
@@ -153,6 +154,8 @@ $('form').onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
   const button = form.querySelector('button');
+  const confirmation = $('requestConfirmation');
+  confirmation.textContent = '';
   const data = Object.fromEntries(new FormData(form));
   if (data.end <= data.start) return status('La fecha final debe ser posterior a la inicial.');
   const worker = people.find(person => person.ci === data.worker && person.active);
@@ -182,7 +185,8 @@ $('form').onsubmit = async event => {
     form.elements.supervisor.value = profile?.name ?? '';
     form.elements.start.value = defaultRequestStart();
     workerOptions();
-    status('Solicitud registrada. Folio ' + folio);
+    status('');
+    confirmation.textContent = 'Solicitud registrada. Folio ' + folio + '. Pendiente de aprobación de Operaciones.';
   } catch (cause) {
     if (['functions/invalid-argument', 'functions/failed-precondition'].includes(cause.code)) requestKey = undefined;
     error(cause);
