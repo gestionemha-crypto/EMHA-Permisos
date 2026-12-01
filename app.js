@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { collection, doc, getFirestore, onSnapshot, query, where } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import { collection, doc, getFirestore, onSnapshot, query, serverTimestamp, where, writeBatch } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js';
 import { firebaseConfig } from './firebase-config.js?v=20261201.1';
 
@@ -179,7 +179,22 @@ $('userList').onclick = event => {
 };
 
 async function savePeople(entries) {
-  await call('savePeople', { entries });
+  if (profile?.role !== admin || !auth.currentUser) throw new Error('Se requiere el perfil de Administración.');
+  if (entries.length > 499) throw new Error('Carga hasta 499 registros por archivo para guardar el lote completo.');
+  if (entries.some(({ ci, name, cargo }) =>
+    !ci || ci.length > 64 || !name || name.length > 160 || cargo.length > 160
+  )) throw new Error('Revise la longitud del C.I., nombre y cargo.');
+  const batch = writeBatch(db);
+  const audit = doc(collection(db, 'audit'));
+  batch.set(audit, {
+    uid: auth.currentUser.uid, name: profile.name, role: admin,
+    action: 'Maestro actualizado', target: 'people',
+    note: entries.length + ' registros', date: serverTimestamp(),
+  });
+  for (const { ci, name, cargo, active } of entries) {
+    batch.set(doc(db, 'people', 'ci-' + encodeURIComponent(ci)), { ci, name, cargo, active, auditId: audit.id });
+  }
+  await batch.commit();
   status('Maestro de personal actualizado.');
 }
 async function editPerson(person) {
@@ -207,15 +222,18 @@ $('import').onchange = async event => {
   try {
     const file = field.files[0];
     if (!file) return;
+    field.disabled = true;
     if (!window.XLSX) throw new Error('La biblioteca Excel no está disponible.');
     const book = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const [headers = [], ...sheet] = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], {
       header: 1, raw: false, defval: '',
     });
-    const [ci, name, cargo] = ['C.I.', 'NOMBRE Y APELLIDO', 'OCUPACION'].map(label => headers.map(norm).indexOf(label));
+    const aliases = [['CI', 'CARNET', 'CEDULA DE IDENTIDAD'], ['NOMBRE Y APELLIDO', 'NOMBRES Y APELLIDOS', 'NOMBRE COMPLETO', 'NOMBRE'], ['OCUPACION', 'CARGO', 'PUESTO']];
+    const normalizedHeaders = headers.map(value => norm(value).replace(/\./g, '').replace(/\s+/g, ' '));
+    const [ci, name, cargo] = aliases.map(labels => normalizedHeaders.findIndex(label => labels.includes(label)));
     if ([ci, name, cargo].includes(-1)) throw new Error('Encabezados requeridos: C.I., NOMBRE Y APELLIDO, OCUPACION.');
     const entries = sheet.filter(columns => columns.some(Boolean)).map(columns => ({
-      ci: norm(columns[ci]), name: String(columns[name]).trim(), cargo: String(columns[cargo]), active: true,
+      ci: norm(columns[ci]), name: String(columns[name] ?? '').trim(), cargo: String(columns[cargo] ?? '').trim(), active: true,
     }));
     const ids = new Set(entries.map(person => person.ci));
     if (!entries.length || entries.some(person => !person.ci || !person.name) || ids.size !== entries.length) {
@@ -229,9 +247,11 @@ $('import').onchange = async event => {
     await savePeople(entries);
     $('importStatus').textContent = entries.length + ' registros actualizados.';
   } catch (cause) { $('importStatus').textContent = cause.message; }
-  finally { field.value = ''; }
+  finally { field.value = ''; field.disabled = false; }
 };
-$('exportPeople').onclick = () => excel(people, 'EMHA_Maestro_Personal');
+$('exportPeople').onclick = () => excel(people.map(({ ci, name, cargo, active }) => ({
+  'C.I.': ci, 'NOMBRE Y APELLIDO': name, 'OCUPACIÓN': cargo, Activo: active ? 'Sí' : 'No',
+})), 'EMHA_Maestro_Personal');
 
 if (!firebaseConfig?.projectId) {
   status('El entorno Firebase de EMHA Permisos está pendiente de configuración.');
