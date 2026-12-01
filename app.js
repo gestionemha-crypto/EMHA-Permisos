@@ -248,6 +248,7 @@ $('import').onchange = async event => {
     }
     await savePeople(entries);
     $('importStatus').textContent = entries.length + ' registros actualizados.';
+    $('masterDetails').open = false;
   } catch (cause) { $('importStatus').textContent = cause.message; }
   finally { field.value = ''; field.disabled = false; }
 };
