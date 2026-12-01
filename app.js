@@ -59,7 +59,7 @@ function render() {
       esc(row.id) + ' · ' + esc(row.worker) + '</h3><p>' + esc(row.type) + ' · ' + esc(row.area) +
       '<br>' + esc(row.start.replace('T', ' ')) + ' — ' + esc(row.end.replace('T', ' ')) +
       '<br>Cargo: ' + esc(row.cargo) + ' · Jefe de turno: ' + esc(row.supervisor) +
-      '<br>Motivo: ' + esc(row.reason) + '<br>Propuesta: ' + esc(row.replacement || 'No indicada') +
+      '<br>Motivo: ' + esc(row.reason) +
       (row.note ? '<br>Observaciones: ' + esc(row.note) : '') +
       '</p><details><summary>Historial</summary>' + history + '</details>' + actions + '</article>';
   }).join('') || '<p>No hay solicitudes para mostrar.</p>';
@@ -160,9 +160,9 @@ $('form').onsubmit = async event => {
   if (data.end <= data.start) return status('La fecha final debe ser posterior a la inicial.');
   const worker = people.find(person => person.ci === data.worker && person.active);
   if (!worker) return status('Seleccione un trabajador activo.');
-  const area = data.area.trim(), reason = data.reason.trim(), replacement = data.replacement.trim();
-  if (!area || area.length > 120 || !reason || reason.length > 2000 || replacement.length > 300) {
-    return status('Revise el área, el motivo y la jornada propuesta.');
+  const area = data.area.trim(), reason = data.reason.trim();
+  if (!area || area.length > 120 || !reason || reason.length > 2000) {
+    return status('Revise el área y el motivo.');
   }
   requestKey ??= crypto.randomUUID();
   const folio = 'PER-' + requestKey.toUpperCase();
@@ -173,7 +173,7 @@ $('form').onsubmit = async event => {
     try {
       await setDoc(ref, {
         id: folio, ci: worker.ci, worker: worker.name, workerId: 'ci-' + encodeURIComponent(worker.ci),
-        cargo: worker.cargo, area, reason, replacement, type: data.type, start: data.start, end: data.end,
+        cargo: worker.cargo, area, reason, replacement: '', type: data.type, start: data.start, end: data.end,
         state: states[0], supervisor: entry.name, supervisorUid: entry.uid, created: serverTimestamp(), log: [entry],
       });
     } catch (cause) {
@@ -350,7 +350,7 @@ if (!firebaseConfig?.projectId) {
   });
 }
 function excel(data,name){if(!window.XLSX)return alert('No se cargó la biblioteca Excel. Compruebe Internet.');let w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(data),'Registro');XLSX.writeFile(w,name+'.xlsx')}
-$('export').onclick=()=>{excel(filtered().map(r=>({Folio:r.id,Trabajador:r.worker,CI:r.ci,Cargo:r.cargo,Area:r.area,Tipo:r.type,Registro:formatDate(r.created),Desde:r.start,Hasta:r.end,Horas:(Date.parse(r.end+'Z')-Date.parse(r.start+'Z'))/3600000,Motivo:r.reason,Propuesta:r.replacement,JefeTurno:r.supervisor,Estado:r.state,Autoriza:r.authorizer,Resolucion:formatDate(r.resolved),Observaciones:r.note})), 'EMHA_Permisos')};
+$('export').onclick=()=>{excel(filtered().map(r=>({Folio:r.id,Trabajador:r.worker,CI:r.ci,Cargo:r.cargo,Area:r.area,Tipo:r.type,Registro:formatDate(r.created),Desde:r.start,Hasta:r.end,Horas:(Date.parse(r.end+'Z')-Date.parse(r.start+'Z'))/3600000,Motivo:r.reason,JefeTurno:r.supervisor,Estado:r.state,Autoriza:r.authorizer,Resolucion:formatDate(r.resolved),Observaciones:r.note})), 'EMHA_Permisos')};
 function workerOptions(){let q=norm($('workerSearch').value),old=$('worker').value;$('worker').innerHTML='<option value="">Seleccione trabajador</option>'+people.filter(p=>p.active&&norm(p.name+' '+p.ci).includes(q)).map(p=>`<option value="${esc(p.ci)}">${esc(p.name)} · ${esc(p.ci)}</option>`).join('');$('worker').value=old;$('worker').onchange()}
 $('worker').onchange=()=>{$('form').elements.cargo.value=people.find(p=>p.ci===$('worker').value)?.cargo||''};$('workerSearch').oninput=workerOptions;
 function showPeople(){$('people').innerHTML='<p>'+people.length+' trabajadores registrados</p>'+people.map((p,i)=>`<div class="item"><b>${esc(p.name)}</b> · ${esc(p.ci)} · ${esc(p.cargo)} · ${p.active?'Activo':'Inactivo'} <button class="secondary" data-edit="${i}">Editar</button> <button class="secondary" data-toggle="${i}">${p.active?'Desactivar':'Activar'}</button></div>`).join('');workerOptions()}
