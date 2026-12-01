@@ -37,6 +37,11 @@ function filtered() {
   );
 }
 
+function stateTag(state) {
+  const label = esc(state);
+  return '<span class="tag" data-state="' + label + '">' + label + '</span>';
+}
+
 function renderMonthlySummary() {
   const month = $('summaryMonth').value || boliviaDate().slice(0, 7);
   const requests = rows.filter(row => row.start.startsWith(month + '-'));
@@ -47,7 +52,7 @@ function renderMonthlySummary() {
     const dates = '<span>' + esc(start) + '</span>' +
       (start === end ? '' : '<span class="summary-end"> – ' + esc(end) + '</span>');
     return '<tr><td>' + esc(row.worker) + '</td><td>' + dates +
-      '</td><td><span class="tag">' + esc(row.state) + '</span></td></tr>';
+      '</td><td>' + stateTag(row.state) + '</td></tr>';
   }).join('') || '<tr><td colspan="3">No hay solicitudes para este mes.</td></tr>';
 }
 
@@ -70,7 +75,7 @@ function render() {
       '<p>' + esc(formatDate(index ? row.resolved : row.created)) + ' · ' + esc(event.role) + ' · ' +
       esc(event.name) + ' · ' + esc(event.action) + ' · ' + esc(event.note) + '</p>'
     ).join('');
-    return '<details class="item request-detail"><summary><span class="tag">' + esc(row.state) + '</span> <strong>' +
+    return '<details class="item request-detail"><summary>' + stateTag(row.state) + ' <strong>' +
       esc(row.worker) + '</strong></summary><p><strong>' + id + '</strong><br>' + esc(row.type) + ' · ' + esc(row.area) +
       '<br>' + esc(row.start.replace('T', ' ')) + ' — ' + esc(row.end.replace('T', ' ')) +
       '<br>Cargo: ' + esc(row.cargo) + ' · Jefe de turno: ' + esc(row.supervisor) +

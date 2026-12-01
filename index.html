@@ -23,6 +23,9 @@
   .monthly-summary .tag { max-width: 100%; padding: 4px 5px; border-radius: 8px; font-size: 12px; }
   .request-detail > summary { padding: 6px 0; }
 }
+.tag[data-state="Autorizado"] { background: #dcfce7; color: #14532d; }
+.tag[data-state="Pendiente Operaciones"] { background: #ffedd5; color: #7c2d12; }
+.tag[data-state="Rechazado"] { background: #fee2e2; color: #991b1b; }
 </style></head><body><header><div class="brand"><img src="./emha-logo.jpg" width="64" height="64" alt="Logo de EMHA"><div><h1>EMHA | Permisos</h1><small>Gestión de jornada y autorizaciones</small></div></div><div><span id="session"></span> <button id="logout" class="secondary" hidden>Cerrar sesión</button></div></header><main><p id="status" role="status" aria-live="polite"></p>
 <section id="login" hidden><h2>Acceso al sistema</h2><form id="loginForm">
 <label>Correo electrónico<input id="email" type="email" autocomplete="username" required></label>
@@ -36,4 +39,4 @@
 <label>Perfil<select name="role" id="userRole"></select></label>
 <label>Acceso<select name="active"><option value="true">Activo</option><option value="false">Inactivo</option></select></label>
 </div><button>Guardar usuario</button></form><p>Las cuentas nuevas establecen su contraseña desde «Recuperar contraseña».</p><div id="userList"></div>
-</section></div></main><script type="module" src="./app.js?v=20261201.15"></script></body></html>
+</section></div></main><script type="module" src="./app.js?v=20261201.16"></script></body></html>
