@@ -8,6 +8,11 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null && hasRole(['Administración']);
     }
+    function canManagePeople() {
+      let profile = get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data;
+      return profile.active == true && (profile.role == 'Administración' ||
+        (profile.role == 'Jefe de Operaciones' && profile.get('managePeople', false) == true));
+    }
     function validPerson() {
       let person = request.resource.data;
       let event = getAfter(/databases/$(database)/documents/audit/$(person.auditId)).data;
@@ -24,9 +29,10 @@ service cloud.firestore {
       allow list: if request.auth != null && hasRole(['Administración']);
     }
     match /people/{id} {
-      allow read: if request.auth != null && hasRole(['Jefe de turno', 'Administración']);
-      allow create: if isAdmin() && id.matches('ci-.+') && validPerson();
-      allow update: if isAdmin() && request.resource.data.ci == resource.data.ci && validPerson();
+      allow read: if request.auth != null && (hasRole(['Jefe de turno']) || canManagePeople());
+      allow create: if request.auth != null && canManagePeople() && id.matches('ci-.+') && validPerson();
+      allow update: if request.auth != null && canManagePeople() &&
+        request.resource.data.ci == resource.data.ci && validPerson();
     }
     match /requests/{id} {
       allow read: if request.auth != null &&
@@ -35,11 +41,11 @@ service cloud.firestore {
     }
     match /audit/{id} {
       allow read: if isAdmin();
-      allow create: if isAdmin() &&
+      allow create: if request.auth != null && canManagePeople() &&
         request.resource.data.keys().hasOnly(['uid', 'name', 'role', 'action', 'target', 'note', 'date']) &&
         request.resource.data.uid == request.auth.uid &&
         request.resource.data.name == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name &&
-        request.resource.data.role == 'Administración' &&
+        request.resource.data.role == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role &&
         request.resource.data.action == 'Maestro actualizado' &&
         request.resource.data.target == 'people' &&
         request.resource.data.note is string && request.resource.data.note.size() <= 100 &&

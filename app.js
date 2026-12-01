@@ -9,6 +9,8 @@ const admin = 'Administración';
 const supervisor = 'Jefe de turno';
 const operations = 'Jefe de Operaciones';
 const roles = [supervisor, operations, admin, 'Gerencia', 'Contabilidad'];
+const canManagePeople = data => data?.role === admin ||
+  (data?.role === operations && data.managePeople === true);
 const states = ['Pendiente Operaciones', 'Autorizado', 'Rechazado'];
 const norm = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -87,7 +89,7 @@ function openWorkspace(user, data) {
   profile = data;
   $('workspace').hidden = false;
   $('create').hidden = data.role !== supervisor;
-  $('master').hidden = data.role !== admin;
+  $('master').hidden = !canManagePeople(data);
   $('users').hidden = data.role !== admin;
   $('export').hidden = data.role === supervisor;
   $('session').textContent = data.name + ' · ' + data.role;
@@ -98,7 +100,7 @@ function openWorkspace(user, data) {
     rows = items.sort((a, b) => (b.created?.toMillis() ?? 0) - (a.created?.toMillis() ?? 0));
     render();
   });
-  if ([admin, supervisor].includes(data.role)) subscribe(collection(db, 'people'), items => {
+  if (data.role === supervisor || canManagePeople(data)) subscribe(collection(db, 'people'), items => {
     people = items.sort((a, b) => a.name.localeCompare(b.name, 'es'));
     showPeople();
   });
@@ -179,7 +181,7 @@ $('userList').onclick = event => {
 };
 
 async function savePeople(entries) {
-  if (profile?.role !== admin || !auth.currentUser) throw new Error('Se requiere el perfil de Administración.');
+  if (!canManagePeople(profile) || !auth.currentUser) throw new Error('Su perfil no permite actualizar el maestro.');
   if (entries.length > 499) throw new Error('Carga hasta 499 registros por archivo para guardar el lote completo.');
   if (entries.some(({ ci, name, cargo }) =>
     !ci || ci.length > 64 || !name || name.length > 160 || cargo.length > 160
@@ -187,7 +189,7 @@ async function savePeople(entries) {
   const batch = writeBatch(db);
   const audit = doc(collection(db, 'audit'));
   batch.set(audit, {
-    uid: auth.currentUser.uid, name: profile.name, role: admin,
+    uid: auth.currentUser.uid, name: profile.name, role: profile.role,
     action: 'Maestro actualizado', target: 'people',
     note: entries.length + ' registros', date: serverTimestamp(),
   });
@@ -270,7 +272,8 @@ if (!firebaseConfig?.projectId) {
     status('Verificando acceso…');
     stopProfile = onSnapshot(doc(db, 'profiles', user.uid), snapshot => {
       const data = snapshot.data();
-      if (data?.active && data.role === profile?.role && data.name === profile.name) return;
+      if (data?.active && data.role === profile?.role && data.name === profile.name &&
+          canManagePeople(data) === canManagePeople(profile)) return;
       clearWorkspace();
       if (!data?.active || !roles.includes(data.role)) return status('Su cuenta no tiene un perfil activo.');
       openWorkspace(user, data);
