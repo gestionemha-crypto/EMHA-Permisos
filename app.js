@@ -44,8 +44,9 @@ function renderMonthlySummary() {
   $('summaryRows').innerHTML = requests.map(row => {
     const start = formatDay(row.start);
     const end = formatDay(row.end);
-    const dates = start === end ? start : start + ' – ' + end;
-    return '<tr><td>' + esc(row.worker) + '</td><td>' + esc(dates) +
+    const dates = '<span>' + esc(start) + '</span>' +
+      (start === end ? '' : '<span class="summary-end"> – ' + esc(end) + '</span>');
+    return '<tr><td>' + esc(row.worker) + '</td><td>' + dates +
       '</td><td><span class="tag">' + esc(row.state) + '</span></td></tr>';
   }).join('') || '<tr><td colspan="3">No hay solicitudes para este mes.</td></tr>';
 }
