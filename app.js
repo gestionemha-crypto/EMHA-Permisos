@@ -37,7 +37,19 @@ function filtered() {
   );
 }
 
+function renderMonthlySummary() {
+  const month = $('summaryMonth').value || boliviaDate().slice(0, 7);
+  const requests = rows.filter(row => row.start.startsWith(month + '-'));
+  const counts = [['Total', requests.length], ...states.map(state =>
+    [state, requests.filter(row => row.state === state).length]
+  )];
+  $('summaryCounts').innerHTML = counts.map(([label, count]) =>
+    '<div class="stat"><b>' + count + '</b>' + label + '</div>'
+  ).join('');
+}
+
 function render() {
+  renderMonthlySummary();
   $('stats').innerHTML = states.map(state =>
     '<div class="stat"><b>' + rows.filter(row => row.state === state).length + '</b>' + state + '</div>'
   ).join('');
@@ -94,12 +106,16 @@ function subscribe(selection, callback) {
   }, error));
 }
 
-function defaultRequestStart() {
+function boliviaDate() {
   const parts = new Intl.DateTimeFormat('en', {
     timeZone: 'America/La_Paz', year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(new Date());
   const date = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return date.year + '-' + date.month + '-' + date.day + 'T08:00';
+  return date.year + '-' + date.month + '-' + date.day;
+}
+
+function defaultRequestStart() {
+  return boliviaDate() + 'T08:00';
 }
 
 function openWorkspace(user, data) {
@@ -109,6 +125,8 @@ function openWorkspace(user, data) {
   $('master').hidden = !canManagePeople(data);
   $('users').hidden = data.role !== admin;
   $('stats').hidden = ['Gerencia', 'Contabilidad'].includes(data.role);
+  $('summaryMonth').value = boliviaDate().slice(0, 7);
+  renderMonthlySummary();
   $('session').textContent = data.name + ' · ' + data.role;
   $('form').elements.supervisor.value = data.name;
   if (data.role === supervisor) $('form').elements.start.value = defaultRequestStart();
@@ -144,6 +162,7 @@ $('reset').onclick = async () => {
 };
 $('logout').onclick = () => signOut(auth).catch(error);
 for (const id of ['filter', 'search', 'from', 'to']) $(id).oninput = render;
+$('summaryMonth').oninput = renderMonthlySummary;
 
 function requestEvent(action, id, note = '') {
   return { uid: auth.currentUser.uid, name: profile.name, role: profile.role, action, target: id, note };
