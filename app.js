@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import { getAuth, onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { collection, doc, getFirestore, onSnapshot, query, serverTimestamp, where, writeBatch } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import { arrayUnion, collection, doc, getDoc, getFirestore, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js';
 import { firebaseConfig } from './firebase-config.js?v=20261201.1';
 
@@ -126,21 +126,43 @@ $('reset').onclick = async () => {
 $('logout').onclick = () => signOut(auth).catch(error);
 for (const id of ['filter', 'search', 'from', 'to']) $(id).oninput = render;
 
+function requestEvent(action, id, note = '') {
+  return { uid: auth.currentUser.uid, name: profile.name, role: profile.role, action, target: id, note };
+}
+
 $('form').onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
   const button = form.querySelector('button');
   const data = Object.fromEntries(new FormData(form));
   if (data.end <= data.start) return status('La fecha final debe ser posterior a la inicial.');
+  const worker = people.find(person => person.ci === data.worker && person.active);
+  if (!worker) return status('Seleccione un trabajador activo.');
+  const area = data.area.trim(), reason = data.reason.trim(), replacement = data.replacement.trim();
+  if (!area || area.length > 120 || !reason || reason.length > 2000 || replacement.length > 300) {
+    return status('Revise el área, el motivo y la jornada propuesta.');
+  }
   requestKey ??= crypto.randomUUID();
+  const folio = 'PER-' + requestKey.toUpperCase();
+  const ref = doc(db, 'requests', folio);
+  const entry = requestEvent('Solicitud registrada', folio);
   button.disabled = true;
   try {
-    const result = await call('registerRequest', { ...data, requestKey });
+    try {
+      await setDoc(ref, {
+        id: folio, ci: worker.ci, worker: worker.name, workerId: 'ci-' + encodeURIComponent(worker.ci),
+        cargo: worker.cargo, area, reason, replacement, type: data.type, start: data.start, end: data.end,
+        state: states[0], supervisor: entry.name, supervisorUid: entry.uid, created: serverTimestamp(), log: [entry],
+      });
+    } catch (cause) {
+      const existing = await getDoc(ref).catch(() => null);
+      if (existing?.data()?.supervisorUid !== entry.uid) throw cause;
+    }
     requestKey = undefined;
     form.reset();
     form.elements.supervisor.value = profile?.name ?? '';
     workerOptions();
-    status('Solicitud registrada. Folio ' + result.data.folio);
+    status('Solicitud registrada. Folio ' + folio);
   } catch (cause) {
     if (['functions/invalid-argument', 'functions/failed-precondition'].includes(cause.code)) requestKey = undefined;
     error(cause);
@@ -152,9 +174,14 @@ $('records').onclick = async event => {
   const { id, state } = button.dataset;
   const note = prompt(state === states[2] ? 'Motivo obligatorio del rechazo' : 'Observación opcional', '');
   if (note === null || (state === states[2] && !note.trim())) return;
+  if (note.trim().length > 2000) return status('La observación admite hasta 2000 caracteres.');
   button.disabled = true;
   try {
-    await call('resolveRequest', { id, state, note });
+    const entry = requestEvent(state, id, note.trim());
+    await updateDoc(doc(db, 'requests', id), {
+      state, note: entry.note, authorizer: entry.name, authorizerUid: entry.uid,
+      resolved: serverTimestamp(), log: arrayUnion(entry),
+    });
     status('Resolución registrada.');
   } catch (cause) { error(cause); }
   finally { button.disabled = false; }

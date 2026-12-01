@@ -24,6 +24,41 @@ service cloud.firestore {
         event.uid == request.auth.uid && event.target == 'people' &&
         event.action == 'Maestro actualizado' && event.date == request.time;
     }
+    function validText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max && value.matches('.*[^\\s].*|(?s).*[^\\s].*');
+    }
+    function event(action, id, note) {
+      let profile = get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data;
+      return { 'uid': request.auth.uid, 'name': profile.name, 'role': profile.role,
+        'action': action, 'target': id, 'note': note };
+    }
+    function validCreation(id) {
+      let d = request.resource.data;
+      let worker = get(/databases/$(database)/documents/people/$(d.workerId)).data;
+      let entry = event('Solicitud registrada', id, '');
+      return id.matches('PER-[0-9A-F-]{36}') &&
+        d.keys().hasOnly(['id','ci','worker','workerId','cargo','area','reason','replacement','type',
+          'start','end','state','supervisor','supervisorUid','created','log']) &&
+        d.id == id && d.supervisorUid == request.auth.uid && d.supervisor == entry.name &&
+        d.created == request.time && d.state == 'Pendiente Operaciones' && d.log == [entry] &&
+        worker.active == true && d.ci == worker.ci && d.worker == worker.name && d.cargo == worker.cargo &&
+        validText(d.area, 120) && validText(d.reason, 2000) &&
+        d.replacement is string && d.replacement.size() <= 300 &&
+        d.type in ['Permiso por horas','Permiso día completo','Permiso personal','Cambio de jornada',
+          'Cambio de turno','Intercambio de turno','Cambio de descanso','Salida anticipada','Otro'] &&
+        d.start.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}') &&
+        d.end.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}') && d.end > d.start;
+    }
+    function validResolution(id) {
+      let d = request.resource.data;
+      let entry = event(d.state, id, d.note);
+      return resource.data.state == 'Pendiente Operaciones' &&
+        d.diff(resource.data).affectedKeys().hasOnly(['state','note','authorizer','authorizerUid','resolved','log']) &&
+        d.state in ['Autorizado','Rechazado'] && d.note is string && d.note.size() <= 2000 &&
+        (d.state == 'Autorizado' || validText(d.note, 2000)) &&
+        d.authorizerUid == request.auth.uid && d.authorizer == entry.name &&
+        d.resolved == request.time && d.log == resource.data.log.concat([entry]);
+    }
     match /profiles/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || hasRole(['Administración']));
       allow list: if request.auth != null && hasRole(['Administración']);
@@ -38,6 +73,8 @@ service cloud.firestore {
       allow read: if request.auth != null &&
         (hasRole(['Jefe de Operaciones', 'Administración', 'Gerencia', 'Contabilidad']) ||
          (hasRole(['Jefe de turno']) && resource.data.supervisorUid == request.auth.uid));
+      allow create: if request.auth != null && hasRole(['Jefe de turno']) && validCreation(id);
+      allow update: if request.auth != null && hasRole(['Jefe de Operaciones']) && validResolution(id);
     }
     match /audit/{id} {
       allow read: if isAdmin();
